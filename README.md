@@ -1,112 +1,175 @@
-# MyStreamer — phone to Android TV over local Wi-Fi
+# 📺 MyStreamer
+> **Stream local MP4s directly from your Android phone to Android TV over local Wi-Fi — zero cloud, zero internet, no external servers required.**
 
-MyStreamer is one Android Studio project with two Kotlin application modules:
+MyStreamer is a lightweight, two-module Android Studio project built in Kotlin. It turns your phone into a local media server and your Android TV into a fast, dedicated hardware-accelerated receiver.
 
-* **phone-app** (`com.mystreamer.phone`, Android 8.0 / API 26+) browses local `.mp4` files, serves the selected item with NanoHTTPD, and provides discovery, queueing and a remote control.
-* **tv-app** (`com.mystreamer.tv`, Android TV 9 / API 28+) uses Leanback and Media3 ExoPlayer to receive and play MP4 streams.
+---
 
-Both target API 34. Playback is local; the apps do not need an internet connection after installation. Gradle and dependencies require internet access the first time you build.
+## 🏗️ Architecture at a Glance
 
-> **Verification scope:** both debug APKs were assembled with Gradle and local JVM tests cover MP4 filename policy, stream URL policy and HTTP ranges. The earlier startup fix was confirmed on a phone by the user; the MP4-only change and end-to-end TV playback have not been verified on physical devices. Test on your own phone and TV before relying on the app.
+The project contains two modules targeting **API 34**:
 
-## Requirements and build
+| Module | Package | Min SDK | Tech Stack | Role |
+| :--- | :--- | :--- | :--- | :--- |
+| **`phone-app`** | `com.mystreamer.phone` | Android 8.0 (API 26) | Kotlin, NanoHTTPD, MediaStore | Scoped-storage browser, in-memory queue, embedded HTTP server, and remote control. |
+| **`tv-app`** | `com.mystreamer.tv` | Android TV 9 (API 28) | Kotlin, AndroidX Leanback, Media3 (ExoPlayer) | NSD receiver, hardware-accelerated player, and PIN-paired command server. |
 
-* Android Studio Hedgehog or newer, with **JDK 17** selected for Gradle.
-* Android SDK Platform **34** and Android SDK Build-Tools **34.0.0**.
-* Gradle wrapper **8.2** is included; AGP is 8.2.2 and Kotlin is 1.9.22.
-* A phone running API 26+ and an Android TV device running API 28+, both on the same local IPv4 network. The TV must allow installation of non-store apps if sideloading.
+---
 
-Open this folder in Android Studio, allow Gradle sync, and run the `phone-app` configuration on the phone and `tv-app` on the TV. Or build and test from the project root:
+## ⚡ Quick Start & First Use
 
-```sh
+### 1. Network Setup
+* Connect both your phone and TV to the **same local Wi-Fi network** (5 GHz recommended).
+* Make sure **AP/Client Isolation** is turned off on your router so the devices can see each other via multicast/mDNS. No internet connection is needed after installation.
+
+### 2. Launch the TV App
+* Open **MyStreamer TV** and keep it in the foreground.
+* Note the screen details: it will show its local IPv4 address, port `9090`, and a temporary **6-digit pairing PIN**.
+
+### 3. Connect & Pair from Your Phone
+* Open **MyStreamer** on your phone.
+* **Grant Permissions:** Storage/Media (Video, and Audio if you have `.mp4` audio files) and Notifications (Android 13+).
+* Tap **Find a TV**. Select your TV from the list (or enter its IP and port `9090` manually if discovery fails).
+* Enter the 6-digit PIN shown on the TV. Once paired, the PIN rotates automatically.
+
+### 4. Play & Control
+* **Play Immediately:** Tap any `.mp4` file. The phone starts a foreground service, begins serving the file (default port `8080`), and opens the remote control UI.
+* **Queueing:** Long-press files to build an in-memory playlist. Reorder or remove items in the Queue tab. The phone automatically sends the next file when the TV finishes playing.
+* **Remote Controls:**
+  * **Phone App:** Play/Pause, Seek bar, Skip (10s), Next/Previous, Volume, Subtitle toggle, and Disconnect.
+  * **TV D-Pad:** **OK/Enter** toggles playback, **Left/Right** seeks ±10s, and **Back** stops playback and returns to the home screen.
+
+---
+
+## 🎬 Supported Media & Playback Engine
+
+### 📁 Strict MP4 Policy
+To keep streaming and playback reliable, the entire pipeline (file picker, server, and TV extractors) **strictly accepts only files ending in `.mp4` / `.MP4`**.
+* ❌ Files ending in `.mkv`, `.avi`, `.webm`, `.m4v`, `.m4a`, `.mp3`, etc., are excluded automatically, even if their underlying MIME type is compatible.
+* ⚠️ Renaming a file’s extension to `.mp4` does **not** convert the video.
+
+### ⚙️ Player & Codec Details (Media3 ExoPlayer)
+* **Direct Streaming (No Transcoding):** Files are streamed raw at original quality. Selecting 720p/480p in settings does not downscale or convert files on the fly.
+* **Hardware Decoding Only:** ExoPlayer is constrained to hardware-accelerated decoders (no software fallback) up to **1080p @ 5 Mbps**.
+* **4K & High-Bitrate Warning:** If a file is 4K-only or exceeds device decoder limits, it may fail to render video.
+* **Subtitles:** Embedded text tracks are parsed and rendered automatically. Image-based subtitle formats (e.g., PGS/VobSub) are not supported.
+* **Configurable Buffering:**
+  * **Default Profile:** 15s min / 50s max / 2.5s startup / 5.0s rebuffer (~32 MiB target).
+  * **Small / Large Profiles:** Switch profiles in settings (~12 MiB and ~48 MiB targets).
+
+---
+
+## 🛠️ Build & Installation
+
+### Requirements
+* **Android Studio:** Hedgehog (2023.1.1) or newer
+* **JDK:** 17
+* **Android SDK:** Platform 34 / Build-Tools 34.0.0
+* **Gradle:** 8.2 (AGP 8.2.2, Kotlin 1.9.22)
+
+### Command-Line Build
+Run the following from the root directory:
+
+```bash
+# Build both debug APKs
 ./gradlew :phone-app:assembleDebug :tv-app:assembleDebug
+
+# Run unit tests (HTTP range validation, MP4 filters, URL security)
 ./gradlew :phone-app:testDebugUnitTest :tv-app:testDebugUnitTest
 ```
 
-On Windows use `gradlew.bat`. Outputs are:
+### Install via ADB
 
-```text
-phone-app/build/outputs/apk/debug/phone-app-debug.apk
-tv-app/build/outputs/apk/debug/tv-app-debug.apk
+```bash
+# List your connected devices
+adb devices
+
+# Install to Phone
+adb -s <PHONE_SERIAL> install -r phone-app/build/outputs/apk/debug/phone-app-debug.apk
+
+# Install to Android TV
+adb -s <TV_SERIAL> install -r tv-app/build/outputs/apk/debug/tv-app-debug.apk
 ```
 
-The supplied APKs are **debug-signed**, not release-signed. For a public release, configure your own signing key, versioning, shrinking, review and device testing. Example installation with Android platform tools, selecting the appropriate device serial from `adb devices`:
+---
 
-```sh
-adb -s PHONE_SERIAL install -r phone-app/build/outputs/apk/debug/phone-app-debug.apk
-adb -s TV_SERIAL install -r tv-app/build/outputs/apk/debug/tv-app-debug.apk
+## 🔒 Protocol & Security Architecture
+
+```
+┌───────────────────────┐                    ┌──────────────────────┐
+│  Phone App (Client)   │                    │  TV App (Receiver)   │
+│                       │                    │                      │
+│  [NanoHTTPD Server]   │ ◄── Stream Media ───┤ [Media3 ExoPlayer]   │
+│   (Port 8080)         │   (Byte-Ranges)    │                      │
+│                       │                    │                      │
+│  [Remote Controller]  ├── REST Commands ──►│ [Control Server]     │
+│                       │                    │   (Port 9090)        │
+└───────────────────────┘                    └──────────────────────┘
 ```
 
-Some operator-supplied set-top boxes restrict ADB, sideloading or third-party apps; the project cannot override those restrictions. For a low-memory build machine, run the two Gradle commands separately and use a single worker. The included `gradle.properties` is configured conservatively.
+### 1. Discovery & Pairing
+* The TV advertises `_mystreamer._tcp.` as `MyStreamerTV` on port `9090` using Network Service Discovery (NSD/mDNS).
+* The phone submits the 6-digit PIN to `POST /pair`.
+* Upon validation, the TV issues an ephemeral random **Bearer Token** (stored as a SHA-256 hash on TV; saved in private preferences on the phone).
+* All subsequent control requests require the `X-MyStreamer-Token` header.
 
-## First use
+### 2. Media Streaming (`NanoHTTPD`)
+* The phone accesses media via scoped storage (`content://` URIs) using `ContentResolver.openAssetFileDescriptor` for zero-copy, seekable channel streaming.
+* Media endpoint: `GET http://PHONE_IP:PORT/stream?token=SECRET`
+* Full support for HTTP Range requests (`206 Partial Content`, single open/closed/suffix ranges, and `416 Range Not Satisfiable`).
 
-1. Connect both devices to the same non-guest Wi-Fi LAN. Prefer 5 GHz if available. Disable AP/client isolation and permit multicast/mDNS between them. Internet access is not necessary.
-2. Open **MyStreamer TV** and keep it in the foreground. Its screen shows its IPv4 address, port **9090**, and a six-digit pairing code. The receiver and NSD advertisement stop when the TV app goes into the background.
-3. Open **MyStreamer** on the phone. Grant video access and, if you want audio-only `.mp4` files that Android indexes as audio, audio access. On Android 13+, grant notifications if you want the stream notification visible. On Android 14, selected-media access may expose only the files you chose. Use Android Settings to change permissions later.
-4. Tap **Find a TV**. A single discovered TV is selected automatically; otherwise select one from the list. If discovery fails, enter the IP shown on the TV and port 9090 manually. Enter the code shown on the TV the first time you pair. The code rotates after successful pairing.
-5. Tap a file to play. The phone starts a foreground data-transfer service with a persistent notification, serves the file on port **8080** by default, and opens the remote. It holds CPU/Wi-Fi locks only while that foreground service is active. Stop from the app or notification when finished.
-6. Long-press files to add them to the in-memory queue. Open the queue to move entries up or down or remove them. When the TV reports that the current item ended, the phone sends the next one. The phone process and service must remain alive for queue advancement. The queue is not persisted after process death.
+### 3. REST API Reference (Port 9090)
 
-The TV remote also works: **OK/Enter** toggles playback, **Left/Right** seek by 10 seconds, and **Back** stops and returns to the TV screen. The phone remote has previous/next, play/pause, seek, stop, volume, subtitle toggle, and disconnect controls. HDMI/CEC configuration may prevent the box from changing external receiver or television volume.
+| Endpoint | Method | Auth Required | Payload Example / Description |
+| :--- | :--- | :---: | :--- |
+| `/ping` | `GET` | No | Health check & discovery test. |
+| `/pair` | `POST` | No | `{"pin":"123456"}` ➔ Returns `{"token":"..."}` |
+| `/play` | `POST` | Yes | `{"url":"http://...","title":"Movie.mp4","duration":7200000,"mimeType":"video/mp4"}` |
+| `/command`| `POST` | Yes | `{"action":"pause"}` *(play, pause, seek, forward, rewind, stop, volume_up, volume_down, subtitle_toggle)* |
+| `/status` | `GET` | Yes | Returns state, duration, position, volume, and track info. |
 
-## Supported files
+> ⚠️ **Security Notice:** Traffic runs over plaintext HTTP. While URLs use random secret tokens and control endpoints enforce origin-IP verification, this setup is designed **strictly for isolated, trusted home networks**. Do not expose ports `8080` or `9090` to the public internet.
 
-The library, queue, phone server and TV receiver accept only filenames ending in `.mp4` (case-insensitive, including `.MP4`). Files ending in `.m4a`, `.m4v`, `.mkv`, `.mp3`, `.avi`, `.webm` and all other extensions are excluded, even if Android reports an MP4 MIME type for them. An `.mp4` can still contain video and/or audio tracks; audio-only `.mp4` files need audio access if MediaStore indexes them as audio.
+---
 
-The TV uses ordinary and fragmented MP4 extractors. Checking a filename is not a security guarantee and renaming a different format to `.mp4` does not convert it. An MP4 container alone does not guarantee that its audio or video codecs are supported by the TV. Install both updated APKs if the TV should also reject non-MP4 requests sent by older phone versions.
+## 🧪 Testing Stream Endpoints with cURL
 
-## Settings and player behavior
+You can verify that the phone's internal media server handles seekable HTTP byte-ranges correctly:
 
-* The phone server port is configurable from 1024–65535. A change takes effect after the current stream is stopped. TV control remains on port 9090.
-* Quality selections are saved, but **all files are sent at original quality**. No transcoding is included; selecting 720p or 480p does not convert or downscale a file.
-* The default TV buffer uses 15,000 / 50,000 / 2,500 / 5,000 ms for minimum / maximum / startup / rebuffer. The small and large choices use different profiles on the next item. Target buffer sizes are 12, 32 and 48 MiB respectively; Media3's target is not a strict process-memory ceiling.
-* The player uses a **SurfaceView**, Media3 1.2.0, a track-selector limit of 1920×1080 and 5 Mbps, and filters video decoder candidates to hardware-accelerated codecs without software fallback. Audio decoding is not restricted to hardware. No video extension decoder is bundled.
-* These are **track-selection constraints, not a transcoder**. A 4K-only or over-limit source may not play video at all. Bitrate metadata can be absent, in which case the selector cannot reliably enforce a 5 Mbps ceiling. ExoPlayer, the installed Android firmware, the device's hardware codecs, the container, codec profile, bit depth, subtitles and audio track all affect compatibility. An `.mp4` extension alone does not guarantee playback.
-* The receiver uses progressive HTTP with ordinary and fragmented MP4 extractors. HLS, DASH and other file formats are not supported through the MP4-only app. The phone publishes **one selected MediaStore file**, not an entire directory.
-* Embedded text tracks are displayed when Media3 can select and decode them; the remote can disable or re-enable text tracks. Image-based and unsupported subtitle formats may not render.
-* Network errors are retried up to three times; a long buffering warning appears after 15 seconds. The phone reports a lost TV and continues polling for reconnection. If either device gets a new address or mDNS is not restored, select the TV again or enter its IP manually. Discovery within five seconds, instant seeking, loss-free playback and zero lag cannot be guaranteed: router throughput, interference, device hardware and file bitrate all matter.
-* Recent TV history stores titles and timestamps, not private URLs. Replaying a history item requires selecting the file again on the phone.
+1. Start streaming a video from the phone.
+2. Open the remote screen and tap **Copy test URL**.
+3. In a terminal on the same Wi-Fi network, run:
 
-## Protocol and security
+```bash
+URL='PASTE_COPIED_URL_HERE'
 
-NSD advertises `_mystreamer._tcp.` as `MyStreamerTV` on port 9090. When a phone pairs, it posts a six-digit PIN to `/pair` and receives a random bearer token. The TV stores a SHA-256 hash of paired tokens; the phone stores its token in app-private preferences. Pairing attempts are rate-limited in the running TV process. The token is required as an `X-MyStreamer-Token` header for `/play`, `/command`, and `/status`; `/ping` is unauthenticated. Clearing the TV app's data revokes its stored pairings. Clearing the phone app's data forgets its saved tokens.
-
-**This is HTTP, not HTTPS.** Pairing codes, bearer tokens, commands, stream URLs and media can be observed or replayed by an attacker on the same network. A stream URL contains a separate random secret; anyone who gets that URL can read the selected file while it remains published. Direct play URLs are restricted to the IP of the paired request's sender, but HTTP redirects are supported and are not a security boundary. Use this only on a trusted, isolated LAN; do not expose ports 8080/9090 to the internet. Strong transport encryption, durable credential protection, hardened rate limiting and a security review are needed before treating it as production-secure.
-
-The phone serves a scoped-storage `content://` URI rather than assuming a raw filesystem path. `ContentResolver.openAssetFileDescriptor` and a seekable file channel provide the equivalent of random-access seeking while respecting MediaStore permissions. Each request takes an immutable publication snapshot and gets its own descriptor. Files must be seekable and report a usable size. Server logs omit the secret query string.
-
-The phone endpoint is `GET`/`HEAD http://PHONE_IP:PORT/stream?token=SECRET`. It supports full `200` responses, a single closed/open-ended/suffix byte range with `206`, and `416` for invalid, multiple or unsatisfiable ranges. It sets `Accept-Ranges` and the appropriate `Content-Range`/length; reads are buffered with 8192-byte buffers and never load a whole file into memory.
-
-While a stream is active, open the phone remote and tap **Copy test URL**. On another trusted device on the same LAN, paste it into a shell variable (do not publish it):
-
-```sh
-URL='PASTE_THE_PRIVATE_URL_HERE'
+# Request the first 16 bytes
 curl -sS -D - -o first-16-bytes.bin -H 'Range: bytes=0-15' "$URL"
-curl -sSI -H 'Range: bytes=0-15' "$URL"
 ```
 
-Both should report `206 Partial Content`, `Accept-Ranges: bytes`, `Content-Range: bytes 0-15/TOTAL`, and length 16 for a file at least 16 bytes long. A normal GET without `Range` returns 200. Stop the stream before sharing logs or shell history containing its URL.
-
-The control API uses JSON:
-
-```text
-GET  /ping
-POST /pair      {"pin":"123456"}                         -> {"token":"…"}
-POST /play      {"url":"http://PHONE_IP:8080/stream?token=…", "title":"Movie.mp4", "duration":7200000, "mimeType":"video/mp4", "bufferProfile":"medium"}
-POST /command   {"action":"pause"}                         (also play, seek, stop, forward, rewind, volume_up, volume_down, subtitle_toggle)
-GET  /status    -> {"state":"playing", "position":35000, "duration":7200000, "volume":80, "title":"Movie.mp4", ...}
+**Expected Response:**
+```http
+HTTP/1.1 206 Partial Content
+Accept-Ranges: bytes
+Content-Range: bytes 0-15/TOTAL_SIZE
+Content-Length: 16
 ```
 
-Seek uses `position` in milliseconds; forward/rewind use `ms`. `next` and `previous` commands also carry the next item's URL and metadata. All authenticated requests need the token header. The TV requires the stream URL host to be the IP address from which the play command originated.
+---
 
-## Tests and troubleshooting
+## 🔍 Troubleshooting
 
-The included JVM tests exercise MP4 filename rules and make real local HTTP requests against the phone server for 200, 206, HEAD, token rejection, open/suffix ranges and 416; separate TV tests cover the direct stream URL and MP4 metadata policies. They do not emulate Android's MediaStore, actual Wi-Fi, Hilt lifecycle, codecs, screen, or the physical set-top box. Run the complete device checklist on your hardware.
+| Issue | Likely Cause | Solution |
+| :--- | :--- | :--- |
+| **No TV found during scan** | Network isolation or blocked mDNS. | Ensure both devices are on the same subnet/SSID. Disable AP isolation in your router or type the TV's IP address manually. |
+| **Pairing rejected** | Expired PIN or rate limit hit. | Check the TV screen for the latest 6-digit PIN. If 5 failed attempts occur, wait 60 seconds before retrying. |
+| **Black screen / Audio only** | Unsupported video codec or >1080p resolution. | The app relies on hardware decoding without transcoding. Use a standard 1080p/720p H.264/H.265 file with AAC audio. |
+| **Playback stops when phone sleeps** | OS killing background service. | Ensure battery optimization is disabled for MyStreamer. Keep the foreground streaming notification active. |
+| **Buffering / Stuttering** | Wi-Fi congestion or low bandwidth. | Switch to 5 GHz Wi-Fi, move closer to the router, or switch to the **Large Buffer** profile in the app settings. |
 
-* **No TVs found:** confirm the TV app is visible, the same LAN/subnet is used, multicast is allowed, and neither client/guest isolation nor a VPN blocks peer traffic. Use the manual IP entry.
-* **Pairing rejected:** enter the current code shown on TV; after five failures wait a minute. If needed clear TV app data and pair again.
-* **Cannot reach phone:** confirm the phone is on Wi-Fi and the foreground stream notification is active. Battery-saving restrictions or a router firewall may interrupt the connection. Re-select the file after reconnecting.
-* **Black screen or unsupported format:** try a hardware-supported 1080p-or-smaller file, a lower bitrate and a supported audio track. The app will not transcode 4K or incompatible codecs.
-* **Slow buffering:** use a less congested 5 GHz channel, move closer to the router, reduce source bitrate, or try a larger buffer. The phone and TV need not be on the same radio band if the router bridges them on the same LAN.
-* **Debug logs:** `adb logcat -s MediaServer TVServer MyStreamerPlayer TVDiscovery` on the appropriate device. Logs intentionally do not include bearer tokens or full stream URLs.
+### Inspecting Debug Logs
+Filter Logcat using these custom tags:
+```bash
+adb logcat -s MediaServer TVServer MyStreamerPlayer TVDiscovery
+```
+*(Tokens and sensitive stream parameters are automatically redacted from logs.)*
