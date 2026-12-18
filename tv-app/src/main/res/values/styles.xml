@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.MyStreamerTV" parent="Theme.Leanback">
+        <item name="android:windowBackground">@color/tv_background</item>
+        <item name="android:colorAccent">@color/tv_accent</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
